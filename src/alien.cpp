@@ -8,14 +8,14 @@
 
 namespace {
 
-// Sprite frames (Aliens.bmp columns) -----------------------------------
+// ---- Sprite frames (Aliens.bmp columns) -----------------------------------
 constexpr int kLastWalkFrame    = 5;
 constexpr int kAttackFrame      = 6;
 constexpr int kStunnedFrame     = 7;
 constexpr int kFirstDyingFrame  = 8;
 constexpr int kLastDyingFrame   = 14;
 
-// Behaviour tuning (frames per step) ----------------------------------
+// ---- Behaviour tuning (frames per step) ----------------------------------
 constexpr int kChaseInterval    = 5;
 constexpr int kFleeInterval     = 2;
 constexpr int kSlowInterval     = 7;      // rest, wander, pattern, re-plan, dying
@@ -42,8 +42,8 @@ bool OneIn(int chanceDenominator)   { return AlienRand(chanceDenominator) == 0; 
 
 bool IsHornActive() {
     return g_Sounds.horn.IsPlaying()
-        || (GetAsyncKeyState(Vk::H)       & kKeyDownBit)
-        || (GetAsyncKeyState(Vk::Numpad8) & kKeyDownBit);
+        || IsKeyHeld(Vk::H)
+        || IsKeyHeld(Vk::Numpad8);
 }
 
 // Keep the zap shimmer from interrupting a ship explosion.
@@ -58,7 +58,7 @@ void MoveTo(AlienEntity& alien, int targetX, int targetY) {
     alien.tileY = targetY;
 }
 
-// State handlers --
+// ---- State handlers -------------------------------------------------------
 
 // Chase (direction = +1) or flee (direction = -1): each axis steps independently.
 void ChaseOrFlee(AlienEntity& alien, int direction, int interval) {
@@ -161,7 +161,7 @@ void Dying(AlienEntity& alien) {
     alien.interval = kSlowInterval;
 }
 
-// Per-frame update steps ----------------------------------------------
+// ---- Per-frame update steps ----------------------------------------------
 
 // The fg-map marker decides life and death: a stunned alien whose marker was
 // overwritten (ship shorted it) starts dying; everyone else re-asserts it.
@@ -233,7 +233,7 @@ bool IsOnScreen(const AlienEntity& alien, int cameraLeftTile, int cameraTopTile)
            alien.tileY >= cameraTopTile  && alien.tileY < cameraTopTile  + kViewTilesY;
 }
 
-} 
+} // namespace
 
 void UpdateAliens() {
     for (AlienEntity& alien : g_Game.aliens) UpdateAlien(alien);

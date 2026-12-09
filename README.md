@@ -28,11 +28,7 @@ Install **SDL2**, **SDL2_mixer**, and a General MIDI **SoundFont** (for music):
 Copy your original `egames.exe` (or `assets.glom`) into the same folder as the `game` executable before launching.
 
 ### 3. Compiling yourself
-You can compile using cmake:
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-cd build
-gdb -ex run -ex bt --batch ./game
+Check BUILDING.md
 
 Or just use the binary. 
 Make sure it is placed together with egames.exe (or assets.glom) as well as assets folder containing TimGM6mb.sf2.

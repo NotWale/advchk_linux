@@ -1,6 +1,6 @@
 #pragma once
 
-// Win32 virtual-key codes used by the game (see GetAsyncKeyState in engine.hpp).
+// Win32 virtual-key codes used by the game (see IsKeyHeld in engine.hpp).
 namespace Vk {
 
 constexpr int Backspace = 0x08;
@@ -24,4 +24,4 @@ constexpr int Q = 'Q';
 constexpr int R = 'R';
 constexpr int W = 'W';
 
-}
+}  // namespace Vk

@@ -13,7 +13,7 @@ MainGameState g_Game;
 
 namespace {
 
-// Tuning  --
+// ---- Tuning -------------------------------------------------------------------
 constexpr int      kStepsPerFuelUse        = 5;     // fuel drops once every 5 steps
 constexpr int      kFuelCanisterAmount     = 50;
 constexpr int      kFuelPadRefillPerFrame  = 1;
@@ -39,9 +39,7 @@ constexpr uint8_t kBeamEmitterHeadingBase  = 0x1c;
 
 constexpr int HeadingFromPipeTile(uint8_t tile, uint8_t base) { return ((tile - base) & 3) + 1; }
 
-bool IsKeyDown(int virtualKey) { return (GetAsyncKeyState(virtualKey) & kKeyDownBit) != 0; }
-
-// Fuel and score
+// ---- Fuel and score -------------------------------------------------------------
 
 void SpendFuelForStep() {
     if (++g_Game.stepsSinceFuelUse < kStepsPerFuelUse) return;
@@ -59,7 +57,7 @@ int GemScore(uint8_t gem) {
 
 int ChickenRescueScore() { return (g_Difficulty + 5) * kScoreUnit; }
 
-// Ship movement
+// ---- Ship movement --------------------------------------------------------------
 
 void MoveShipInsideTube() {
     const TileOffset step = kHeadingOffsets[g_Game.tubeDir];
@@ -117,7 +115,7 @@ void PressOrbSwitch() {
             tile = (tile == Tile::ConveyorLeft) ? Tile::ConveyorUp : tile + 1;
         }
     }
-    g_Game.orbSwitchTime    = timeGetTime();
+    g_Game.orbSwitchTime    = GetTickMs();
     g_Game.orbSwitchPressed = true;
     g_Sounds.clunk.Play(0);
 }
@@ -210,7 +208,7 @@ void ApplyTileEffect(uint8_t tile) {
 
 void MoveShipOnFloor(int deltaX, int deltaY) {
     // Without Shift / Always Run the ship only moves on every 2nd call.
-    const bool running = IsKeyDown(Vk::Shift) || g_AlwaysRun;
+    const bool running = IsKeyHeld(Vk::Shift) || g_AlwaysRun;
     if (!running) {
         if (++g_Game.walkStepPhase != 2) return;
         g_Game.walkStepPhase = 0;
@@ -254,7 +252,7 @@ void MoveShipOnFloor(int deltaX, int deltaY) {
     ApplyTileEffect(target);
 }
 
-// Chickens  --
+// ---- Chickens -------------------------------------------------------------------
 
 void UpdateChickens() {
     for (ChickenEntity& chicken : g_Game.chickens) {
@@ -293,7 +291,7 @@ void UpdateChickens() {
     }
 }
 
-// Level flow  --
+// ---- Level flow -------------------------------------------------------------------
 
 void EndLevel() {
     g_Game.levelLoaded     = false;   // the next State_MainGame call loads a level again
@@ -334,7 +332,7 @@ void StartLevel(const PlayerProfile& profile) {
     g_Game.verseOverlayId = (verseCount > 0) ? (std::rand() % verseCount) + 1 : 0;
 }
 
-// Per-frame updates -----------
+// ---- Per-frame updates ----------------------------------------------------------------
 
 int StepToward(int current, int target, int maxStep) {
     if (current < target) return std::min(target, current + maxStep);
@@ -356,7 +354,7 @@ void PlayEngineRevIfDue() {
     static uint32_t lastRevTime = 0;
     static int      revCount    = 0;
 
-    const uint32_t now = timeGetTime();
+    const uint32_t now = GetTickMs();
     if (now - lastRevTime > kRevGapMs && revCount < kMaxRevs) {
         g_Sounds.rev.Play(0);
         ++revCount;
@@ -368,10 +366,10 @@ void PlayEngineRevIfDue() {
 // Arrow keys move the ship; otherwise a conveyor under it pushes it.
 void HandleWalkInput() {
     int deltaX = 0, deltaY = 0;
-    if (IsKeyDown(Vk::Left))       deltaX = -1;
-    else if (IsKeyDown(Vk::Right)) deltaX = 1;
-    else if (IsKeyDown(Vk::Up))    deltaY = -1;
-    else if (IsKeyDown(Vk::Down))  deltaY = 1;
+    if (IsKeyHeld(Vk::Left))       deltaX = -1;
+    else if (IsKeyHeld(Vk::Right)) deltaX = 1;
+    else if (IsKeyHeld(Vk::Up))    deltaY = -1;
+    else if (IsKeyHeld(Vk::Down))  deltaY = 1;
     else {
         switch (FgRef(g_Game.tileX, g_Game.tileY)) {
             case Tile::ConveyorUp:    deltaY = -1; break;
@@ -386,17 +384,17 @@ void HandleWalkInput() {
     }
 
     if (deltaX != 0 || deltaY != 0) MovePlayerShip(deltaX, deltaY);
-    if (IsKeyDown(Vk::Shift)) PlayEngineRevIfDue();
+    if (IsKeyHeld(Vk::Shift)) PlayEngineRevIfDue();
 }
 
 // Cheats (original: playerShipUpdate): hold Shift + Ctrl, plus Q / W / E / R.
 void HandleCheats(PlayerProfile& profile) {
-    if (!IsKeyDown(Vk::Shift) || !IsKeyDown(Vk::Control)) return;
+    if (!IsKeyHeld(Vk::Shift) || !IsKeyHeld(Vk::Control)) return;
 
-    if (IsKeyDown(Vk::Q)) g_Game.fuel = kCheatLowFuel;
-    if (IsKeyDown(Vk::W)) g_Game.fuel = kMaxFuel;
-    if (IsKeyDown(Vk::E)) profile.score += kCheatScoreBonus;   // per frame while held, like the original
-    if (IsKeyDown(Vk::R)) {
+    if (IsKeyHeld(Vk::Q)) g_Game.fuel = kCheatLowFuel;
+    if (IsKeyHeld(Vk::W)) g_Game.fuel = kMaxFuel;
+    if (IsKeyHeld(Vk::E)) profile.score += kCheatScoreBonus;   // per frame while held, like the original
+    if (IsKeyHeld(Vk::R)) {
         g_Game.escapeCountdown = 2;   // >= 0 means "level completed" for the summary
         EndLevel();
     }
@@ -415,7 +413,7 @@ void UpdateShip(PlayerProfile& profile) {
 
 // Space beams up a chicken standing next to the ship (up, right, down, left; first match only).
 void RescueAdjacentChicken(PlayerProfile& profile) {
-    if (g_Game.collectDir != kHeadingNone || !IsKeyDown(Vk::Space)) return;
+    if (g_Game.collectDir != kHeadingNone || !IsKeyHeld(Vk::Space)) return;
 
     for (int heading = kHeadingUp; heading <= kHeadingLeft; ++heading) {
         const int chickenX = g_Game.tileX + kHeadingOffsets[heading].deltaX;
@@ -434,13 +432,13 @@ void RescueAdjacentChicken(PlayerProfile& profile) {
 }
 
 void SoundHornIfKeyHeld() {
-    if (!IsKeyDown(Vk::H) && !IsKeyDown(Vk::Numpad8)) return;
+    if (!IsKeyHeld(Vk::H) && !IsKeyHeld(Vk::Numpad8)) return;
     if (!g_Sounds.horn.IsPlaying()) g_Sounds.horn.Play(0);
 }
 
 // Ctrl shorts out an adjacent alien (checks up, right, down, left; first match only).
 void ShortAdjacentAlien() {
-    if (g_Game.tubeDir != kHeadingNone || !IsKeyDown(Vk::Control)) return;
+    if (g_Game.tubeDir != kHeadingNone || !IsKeyHeld(Vk::Control)) return;
 
     for (int heading = kHeadingUp; heading <= kHeadingLeft; ++heading) {
         const int alienX = g_Game.tileX + kHeadingOffsets[heading].deltaX;
@@ -468,10 +466,10 @@ void AnimateExitDoor() {
 void TickEscapeCountdown() {
     if (g_Game.escapeCountdown < 0) return;
 
-    if (timeGetTime() - g_Game.countdownTimer > 1000) {
+    if (GetTickMs() - g_Game.countdownTimer > 1000) {
         if (g_Game.escapeCountdown < kEscapeSeconds - 1) g_Sounds.clunk.Play(0);
         --g_Game.escapeCountdown;
-        g_Game.countdownTimer = timeGetTime();
+        g_Game.countdownTimer = GetTickMs();
     }
     if (g_Game.escapeCountdown < 1) {   // out of time
         g_Game.escapeCountdown = -1;
@@ -492,7 +490,7 @@ void UpdateGameplay(PlayerProfile& profile) {
     TickEscapeCountdown();
 }
 
-// Animations that advance while drawing ----------------------------------------------
+// ---- Animations that advance while drawing ----------------------------------------------
 
 // The chicken-slurp animation advances every 3rd frame while the ship is visible.
 void AdvanceCollectAnimation() {
@@ -527,7 +525,7 @@ void AdvanceShipExplosion(PlayerProfile& profile) {
     }
 }
 
-// Overlays and end-of-frame events ----------------------------------------------------
+// ---- Overlays and end-of-frame events ----------------------------------------------------
 
 // Returns false if the player chose to leave (the frame must end immediately).
 bool UpdateExitConfirmation() {
@@ -592,7 +590,7 @@ void FinishLevelIfExitReached() {
     EndLevel();
 }
 
-}  
+}  // namespace
 
 void MovePlayerShip(int deltaX, int deltaY) {
     if (g_Game.tubeDir != kHeadingNone) {
@@ -611,7 +609,7 @@ void State_MainGame() {
     }
 
     g_Game.frameCounter = (g_Game.frameCounter + 1) % 256;
-    if (g_Game.orbSwitchPressed && timeGetTime() - g_Game.orbSwitchTime > kOrbSwitchDurationMs) {
+    if (g_Game.orbSwitchPressed && GetTickMs() - g_Game.orbSwitchTime > kOrbSwitchDurationMs) {
         g_Game.orbSwitchPressed = false;
     }
 

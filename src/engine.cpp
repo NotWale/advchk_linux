@@ -18,7 +18,9 @@
 #define TML_IMPLEMENTATION
 #include "tml.h"
 
+
 // Public settings and player data
+
 
 int           g_Difficulty         = 2;
 bool          g_SoundEnabled       = true;
@@ -28,7 +30,9 @@ bool          g_AlwaysRun          = false;
 PlayerProfile g_PlayerSlots[kMaxPlayerSlots];
 int           g_CurrentPlayerIndex = 0;
 
+
 // Internal state
+
 
 namespace {
 
@@ -77,9 +81,11 @@ std::string ToLower(std::string text) {
     return text;
 }
 
-}
+}  // namespace
+
 
 // Asset archive ("glom"): a flat blob of files, indexed by lower-case name
+
 
 namespace {
 
@@ -103,6 +109,50 @@ struct GlomArchive {
 };
 GlomArchive g_Glom;
 
+// Scans `exePath` for a valid .glom Table of Contents header and returns its offset (or 0 if none found).
+size_t FindGlomOffsetInFile(const std::string& exePath) {
+    std::ifstream file(exePath, std::ios::binary | std::ios::ate);
+    if (!file) return 0;
+
+    const std::streampos endPos = file.tellg();
+    if (endPos <= 16) return 0;
+    const size_t fileSize = static_cast<size_t>(endPos);
+
+    std::vector<uint8_t> buf(fileSize);
+    file.seekg(0);
+    if (!file.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(fileSize))) return 0;
+
+    // .glom blocks inside PE files are aligned to at least 16-byte boundaries (0x2BEA0, 0x4D2A0, etc.)
+    for (size_t pos = 0x1000; pos + 16 < fileSize; pos += 16) {
+        const uint32_t fileCount  = ReadLittleEndian32(&buf[pos]);
+        const uint32_t nameLength = ReadLittleEndian32(&buf[pos + 4]);
+
+        // Quick sanity filter on fileCount and first filename length
+        if (fileCount < 5 || fileCount > 5000) continue;
+        if (nameLength < 3 || nameLength > 128) continue;
+        if (pos + 8 + nameLength + 8 > fileSize) continue;
+
+        // Verify all characters of the first filename are valid printable ASCII
+        bool validName = true;
+        for (uint32_t i = 0; i < nameLength; ++i) {
+            const uint8_t c = buf[pos + 8 + i];
+            if (c < 0x20 || c > 0x7E) {
+                validName = false;
+                break;
+            }
+        }
+        if (!validName) continue;
+
+        // Verify first entry's offset and size fit within the remaining file
+        const uint32_t firstOffset = ReadLittleEndian32(&buf[pos + 8 + nameLength]);
+        const uint32_t firstSize   = ReadLittleEndian32(&buf[pos + 8 + nameLength + 4]);
+        if (firstSize > 0 && pos + firstOffset + firstSize <= fileSize) {
+            return pos;
+        }
+    }
+    return 0;
+}
+
 GlomView FindGlomEntry(const std::string& filename) {
     const auto found = g_Glom.index.find(ToLower(filename));
     if (found == g_Glom.index.end()) return {};
@@ -119,15 +169,27 @@ GlomView FindGlomEntry(const std::string& filename) {
 // u32 offset, u32 size}. The global archive is only replaced on success.
 bool LoadGlomFromFile(const std::string& path, size_t baseOffset, size_t blobSize) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file) return false;
+    //if (!file) return false;
+    if (!file) {
+        SDL_Log("Failed to open [%s]: %s", path.c_str(), std::strerror(errno));
+        return false;
+    }
+
+    SDL_Log("Managed to open [%s]", path.c_str());
 
     const std::streampos endPosition = file.tellg();
     if (endPosition <= 0) return false;
     const size_t fileSize = static_cast<size_t>(endPosition);
 
-    if (baseOffset >= fileSize) return false;
+    if (baseOffset >= fileSize) {
+        SDL_Log("baseOffset (%zu) >= fileSize (%zu)", baseOffset, fileSize);
+        return false;
+    }
     if (blobSize == 0) blobSize = fileSize - baseOffset;
-    if (baseOffset + blobSize > fileSize) return false;
+    if (baseOffset + blobSize > fileSize) {
+        SDL_Log("baseOffset (%zu) + blobSize (%zu) > fileSize (%zu)", baseOffset, blobSize, fileSize);
+        return false;
+    }
 
     GlomArchive archive;
     archive.data.resize(blobSize);
@@ -145,12 +207,21 @@ bool LoadGlomFromFile(const std::string& path, size_t baseOffset, size_t blobSiz
     };
 
     uint32_t fileCount = 0;
-    if (!readU32(fileCount)) return false;
+    if (!readU32(fileCount)) {
+     SDL_Log("is it the filecount?");
+     return false;
+    }
+
+    SDL_Log("Opened egames.exe! fileCount = %u, blobSize = %zu", fileCount, blobSize);
 
     for (uint32_t fileIndex = 0; fileIndex < fileCount; ++fileIndex) {
         uint32_t nameLength = 0;
-        if (!readU32(nameLength)) return false;
-        if (cursor + nameLength + 2 * sizeof(uint32_t) > archive.data.size()) return false;
+        if (!readU32(nameLength)) { SDL_Log("readU32(nameLength) failed at %u", fileIndex); return false; }
+        if (cursor + nameLength + 2 * sizeof(uint32_t) > archive.data.size()) {
+            SDL_Log("Bounds check failed at file %u: cursor=%zu, nameLength=%u, total=%zu",
+                    fileIndex, cursor, nameLength, archive.data.size());
+            return false;
+        }
 
         const std::string name(reinterpret_cast<const char*>(&archive.data[cursor]), nameLength);
         cursor += nameLength;
@@ -165,7 +236,7 @@ bool LoadGlomFromFile(const std::string& path, size_t baseOffset, size_t blobSiz
     return true;
 }
 
-}
+}  // namespace
 
 bool GetGlomEntryBytes(const std::string& filename, std::vector<uint8_t>& outBytes) {
     const GlomView entry = FindGlomEntry(filename);
@@ -174,7 +245,9 @@ bool GetGlomEntryBytes(const std::string& filename, std::vector<uint8_t>& outByt
     return true;
 }
 
+
 // Input (Win32 virtual-key compatibility on top of SDL)
+
 
 namespace {
 
@@ -228,14 +301,14 @@ SDL_Scancode VkToScancode(int virtualKey) {
     }
 }
 
-}
+}  // namespace
 
-uint32_t timeGetTime() { return SDL_GetTicks(); }
+uint32_t GetTickMs() { return SDL_GetTicks(); }
 
-uint16_t GetAsyncKeyState(int virtualKey) {
+bool IsKeyHeld(int virtualKey) {
     const uint8_t* keyboard = SDL_GetKeyboardState(nullptr);
     auto eitherDown = [&](SDL_Scancode left, SDL_Scancode right) {
-        return (keyboard[left] || keyboard[right]) ? kKeyDownBit : uint16_t{0};
+        return keyboard[left] != 0 || keyboard[right] != 0;
     };
 
     switch (virtualKey) {
@@ -245,12 +318,12 @@ uint16_t GetAsyncKeyState(int virtualKey) {
         default: break;
     }
     const SDL_Scancode scancode = VkToScancode(virtualKey);
-    return (scancode != SDL_SCANCODE_UNKNOWN && keyboard[scancode]) ? kKeyDownBit : uint16_t{0};
+    return scancode != SDL_SCANCODE_UNKNOWN && keyboard[scancode] != 0;
 }
 
 bool WasKeyJustPressed(int virtualKey) {
     static std::unordered_map<int, bool> wasDownLastCall;
-    const bool isDown      = (GetAsyncKeyState(virtualKey) & kKeyDownBit) != 0;
+    const bool isDown      = IsKeyHeld(virtualKey);
     const bool justPressed = isDown && !wasDownLastCall[virtualKey];
     wasDownLastCall[virtualKey] = isDown;
     return justPressed;
@@ -268,7 +341,9 @@ char GetTypedChar() {
     return (typed == ',' || typed == '+') ? '\0' : typed;
 }
 
+
 // Software renderer: 8-bit palettized back buffer
+
 
 namespace {
 
@@ -367,9 +442,10 @@ int WrapIntoRange(int value, int range) {
     return wrapped < 0 ? wrapped + range : wrapped;
 }
 
-}
+}  // namespace
 
-SpriteSheet LoadSpriteSheet(const std::string& filename, int tileWidth, int tileHeight) {
+SpriteSheet LoadSpriteSheet(const std::string& filename, int tileWidth, int tileHeight,
+                            bool /*hasColorKey*/) {
     SpriteSheet sheet;
     sheet.filename = filename;
 
@@ -502,7 +578,7 @@ void DrawStarfield(int cameraX, int cameraY, bool autoScroll) {
     }
 }
 
-// Palette effects
+// ---- Palette effects --------------------------------------------------------
 
 void SetPaletteEntry(int index, uint8_t red, uint8_t green, uint8_t blue) {
     if (!g_Screen8Bit) return;
@@ -561,7 +637,7 @@ void FadeOutToBlack(int seconds) {
     };
 
     for (int step = 0; step < kFadeSteps; ++step) {
-        const uint32_t stepStart = timeGetTime();
+        const uint32_t stepStart = GetTickMs();
 
         for (SDL_Color& color : fadingPalette) {
             color.r = darken(color.r);
@@ -573,7 +649,7 @@ void FadeOutToBlack(int seconds) {
 
         if (!ProcessMessages()) break;
 
-        const uint32_t elapsedMs = timeGetTime() - stepStart;
+        const uint32_t elapsedMs = GetTickMs() - stepStart;
         if (elapsedMs < stepDelayMs) SDL_Delay(stepDelayMs - elapsedMs);
     }
 
@@ -584,7 +660,9 @@ void FadeOutToBlack(int seconds) {
     SDL_SetPaletteColors(palette, originalPalette.data(), 0, kScreenPaletteSize);
 }
 
+
 // MIDI music: Microsoft MIDS (.mds) -> standard MIDI -> TinySoundFont
+
 
 namespace {
 
@@ -813,7 +891,7 @@ void TinySynthAudioCallback(void* /*userData*/, uint8_t* stream, int byteCount) 
     }
 }
 
-}
+}  // namespace
 
 void PlayMidiMusic(const std::string& mdsFilename, bool loop) {
     if (!g_MusicEnabled || !g_Midi.synth) return;
@@ -863,7 +941,9 @@ void StopMidiMusic() {
     if (previousSong) tml_free(previousSong);
 }
 
+
 // Sound effects
+
 
 namespace {
 
@@ -876,7 +956,7 @@ Mix_Chunk* LoadWavAsset(const std::string& filename) {
     return Mix_LoadWAV_RW(SDL_RWFromConstMem(entry.data, static_cast<int>(entry.size)), 1);
 }
 
-}
+}  // namespace
 
 bool SoundEffect::IsPlaying() const {
     return channel != -1 && Mix_Playing(channel) != 0;
@@ -915,7 +995,19 @@ bool IsAnySoundPlaying() { return Mix_Playing(-1) > 0; }
 
 namespace {
 
-constexpr const char* kSettingsFile = "Chickens.ini";
+constexpr const char* kSettingsFileName = "Chickens.ini";
+
+// The settings file sits next to the executable, like in the original game.
+const std::string& SettingsFilePath() {
+    static const std::string path = [] {
+        char* baseDirectory = SDL_GetBasePath();   // executable folder, with trailing separator
+        if (!baseDirectory) return std::string(kSettingsFileName);
+        std::string fullPath = std::string(baseDirectory) + kSettingsFileName;
+        SDL_free(baseDirectory);
+        return fullPath;
+    }();
+    return path;
+}
 
 // Names are stored with spaces as '+', because the fields are comma separated.
 std::string EncodeProfileName(const PlayerProfile& profile) {
@@ -927,8 +1019,8 @@ std::string EncodeProfileName(const PlayerProfile& profile) {
 
 void DecodeProfileName(PlayerProfile& profile, const char* encoded) {
     std::fill(std::begin(profile.name), std::end(profile.name), '\0');
-    std::strncpy(profile.name, encoded, kMaxPlayerNameLength);
-    std::replace(profile.name, profile.name + kMaxPlayerNameLength, '+', ' ');
+    const char* encodedEnd = std::find(encoded, encoded + kMaxPlayerNameLength, '\0');   // stop at the terminator
+    std::replace_copy(encoded, encodedEnd, profile.name, '+', ' ');
 }
 
 // If `line` starts with "<key>:", returns the text after the colon; otherwise nullptr.
@@ -993,10 +1085,10 @@ void ParseSettingLine(const char* line) {
 
 const char* YesNo(bool value) { return value ? "Yes" : "No"; }
 
-}
+}  // namespace
 
 void SavePlayerData() {
-    std::ofstream file(kSettingsFile);
+    std::ofstream file(SettingsFilePath());
     if (!file) return;
 
     for (int slotIndex = 0; slotIndex < kMaxPlayerSlots; ++slotIndex) {
@@ -1014,7 +1106,8 @@ void SavePlayerData() {
 }
 
 void LoadPlayerData() {
-    std::ifstream file(kSettingsFile);
+    std::ifstream file(SettingsFilePath());
+    if (!file) file.open(kSettingsFileName);   // older versions kept the file in the working directory
     if (!file) return;
 
     std::string line;
@@ -1023,7 +1116,9 @@ void LoadPlayerData() {
     }
 }
 
+
 // Errors and game state
+
 
 void SetFatalError(const std::string& message) { g_FatalErrorMessage = message; }
 
@@ -1043,7 +1138,9 @@ int SetOrGetGameState(int newState) {
     return (newState == kQueryPreviousState) ? g_PreviousState : g_CurrentState;
 }
 
+
 // Engine lifecycle
+
 
 namespace {
 
@@ -1071,14 +1168,35 @@ constexpr int kMixerSampleRate  = 22050;
 constexpr int kMixerChannels    = 2;
 constexpr int kMixerBufferBytes = 1024;
 
+constexpr const char* kAssetPaths[] = {
+    "assets.glom",
+    "../assets.glom",
+    "../../assets.glom",
+};
+
+constexpr const char* kExePaths[] = {
+    "egames.exe",
+    "../egames.exe",
+    "../../egames.exe",
+};
+
 bool LoadAssetArchive() {
     std::string baseDir = "./";
     if (char* rawBaseDir = SDL_GetBasePath()) {
         baseDir = rawBaseDir;
         SDL_free(rawBaseDir);
     }
-    for (const GlomSource& source : kGlomSources) {
-        if (LoadGlomFromFile(baseDir + source.path, source.offset, source.size)) return true;
+
+    for (const char* relPath : kAssetPaths) {
+        if (LoadGlomFromFile(baseDir + relPath, 0, 0)) return true;
+    }
+
+    for (const char* relPath : kExePaths) {
+        const std::string fullPath = baseDir + relPath;
+        const size_t glomOffset = FindGlomOffsetInFile(fullPath);
+        if (glomOffset > 0 && LoadGlomFromFile(fullPath, glomOffset, 0)) {
+            return true;
+        }
     }
     return false;
 }
@@ -1138,7 +1256,7 @@ bool InitVideo(const char* windowTitle, int width, int height) {
     return g_Screen8Bit && g_Screen32Bit && g_ScreenTexture;
 }
 
-}
+}  // namespace
 
 bool InitEngine(const char* windowTitle, int width, int height) {
     if (!LoadAssetArchive()) {

@@ -11,7 +11,7 @@
 
 namespace {
 
-// Shared screen helpers
+// ---- Shared screen helpers ----------------------------------------------------------
 constexpr int      kScreenWidth        = 640;
 constexpr int      kGlyphWidth         = 11;
 constexpr int      kFooterY            = 0x1c7;
@@ -51,8 +51,6 @@ private:
     uint32_t lastFire_ = 0;
 };
 
-bool IsKeyDown(int virtualKey) { return (GetAsyncKeyState(virtualKey) & kKeyDownBit) != 0; }
-
 void ReturnToPreviousState() { SetOrGetGameState(SetOrGetGameState(kQueryPreviousState)); }
 
 // Starfield, then the current fullscreen image on top.
@@ -62,7 +60,9 @@ void DrawFullscreenBackdrop() {
     BlitTile(g_Sprites.fullscreen, 0, 0, 0, 0, kBlitColorKey);
 }
 
+
 // Splash screens (XGames logo, then RockSolid logo)
+
 
 enum class SplashPhase { LoadSounds, XGamesLogo, RockSolidLogo };
 
@@ -83,15 +83,15 @@ bool ShowSplashImage(const char* filename, SoundEffect& sound) {
     ClearScreen(0);
     BlitTile(g_Sprites.fullscreen, 0, 0, 0, 0, kBlitOpaque);
     FlipScreen();
-    g_SplashTimer = timeGetTime();
+    g_SplashTimer = GetTickMs();
     WasKeyJustPressed(Vk::Return);
     return true;
 }
 
-}  
+}  // namespace
 
 void State_Splash() {
-    const uint32_t now = timeGetTime();
+    const uint32_t now = GetTickMs();
     const bool enterJustPressed = WasKeyJustPressed(Vk::Return);
 
     switch (g_SplashPhase) {
@@ -107,7 +107,7 @@ void State_Splash() {
             if (now - g_SplashTimer >= kXGamesLogoMs || enterJustPressed) {
                 g_SplashLogoSound.Stop();
                 FadeOutToBlack(1);
-                g_SplashTimer = timeGetTime();
+                g_SplashTimer = GetTickMs();
                 g_SplashPhase = SplashPhase::RockSolidLogo;
             }
             break;
@@ -125,7 +125,9 @@ void State_Splash() {
     }
 }
 
+
 // Main menu
+
 
 namespace {
 
@@ -185,7 +187,7 @@ void ActivateMenuItem() {
 }
 
 void BrowseMenu() {
-    const uint32_t now = timeGetTime();
+    const uint32_t now = GetTickMs();
     g_Menu.selector.Update(now);
 
     if (WasKeyJustPressed(Vk::Return)) {
@@ -195,8 +197,8 @@ void BrowseMenu() {
         g_Menu.phase        = MenuPhase::Activate;
     }
 
-    const bool upHeld   = IsKeyDown(Vk::Up);
-    const bool downHeld = IsKeyDown(Vk::Down);
+    const bool upHeld   = IsKeyHeld(Vk::Up);
+    const bool downHeld = IsKeyHeld(Vk::Down);
     if (g_Menu.repeat.Poll(upHeld || downHeld, now)) {
         if (upHeld && g_Menu.selectedItem > 0) {
             --g_Menu.selectedItem;
@@ -216,7 +218,7 @@ void BrowseMenu() {
     DrawMainMenu();
 }
 
-}  
+}  // namespace
 
 void State_MainMenu() {
     switch (g_Menu.phase) {
@@ -225,7 +227,7 @@ void State_MainMenu() {
             g_Sounds.chicken.Play(0);
             PlayMidiMusic("Rock2.mds", true);
 
-            const uint32_t now = timeGetTime();
+            const uint32_t now = GetTickMs();
             g_Menu.repeat.Reset();
             g_Menu.selector.Reset(now);
             g_Menu.idleSince   = now;
@@ -352,7 +354,7 @@ void DrawPlayerProfiles() {
 
 void SelectProfile() {
     PlayerProfile& current = CurrentProfile();
-    const uint32_t now = timeGetTime();
+    const uint32_t now = GetTickMs();
     g_Profile.selector.Update(now);
 
     if (WasKeyJustPressed(Vk::Return) && current.active != 0) {
@@ -378,8 +380,8 @@ void SelectProfile() {
         }
     }
 
-    const bool upHeld   = IsKeyDown(Vk::Up);
-    const bool downHeld = IsKeyDown(Vk::Down);
+    const bool upHeld   = IsKeyHeld(Vk::Up);
+    const bool downHeld = IsKeyHeld(Vk::Down);
     if (g_Profile.repeat.Poll(upHeld || downHeld, now)) {
         if (upHeld) {
             g_CurrentPlayerIndex = (g_CurrentPlayerIndex + kMaxPlayerSlots - 1) % kMaxPlayerSlots;
@@ -414,7 +416,7 @@ void LeaveProfileScreen(SoundEffect& sound, int targetState) {
     SetOrGetGameState(targetState);
 }
 
-}  
+}  // namespace
 
 void State_PlayerProfile() {
     switch (g_Profile.phase) {
@@ -424,7 +426,7 @@ void State_PlayerProfile() {
             WasKeyJustPressed(Vk::Escape);
             WasKeyJustPressed(Vk::Delete);
             WasKeyJustPressed(Vk::Backspace);
-            g_Profile.selector.Reset(timeGetTime());
+            g_Profile.selector.Reset(GetTickMs());
             g_Profile.repeat.Reset();
             g_Profile.phase = ProfilePhase::Select;
             break;
@@ -533,7 +535,7 @@ void ChangeSelectedOption(int delta) {
 }
 
 void EditOptions() {
-    const uint32_t now = timeGetTime();
+    const uint32_t now = GetTickMs();
     g_Options.selector.Update(now);
 
     if (WasKeyJustPressed(Vk::Escape)) {
@@ -542,8 +544,8 @@ void EditOptions() {
         if (g_Options.selectedRow != kRowVolume) g_Options.phase = OptionsPhase::Leave;
     }
 
-    const bool up = IsKeyDown(Vk::Up), down = IsKeyDown(Vk::Down);
-    const bool left = IsKeyDown(Vk::Left), right = IsKeyDown(Vk::Right);
+    const bool up = IsKeyHeld(Vk::Up), down = IsKeyHeld(Vk::Down);
+    const bool left = IsKeyHeld(Vk::Left), right = IsKeyHeld(Vk::Right);
 
     if (g_Options.repeat.Poll(up || down || left || right, now)) {
         int delta = 0;
@@ -572,14 +574,14 @@ void EditOptions() {
     DrawOptions();
 }
 
-}  
+}  // namespace
 
 void State_Options() {
     switch (g_Options.phase) {
         case OptionsPhase::Enter:
             EnsureFullscreenImage("Options.bmp");
             g_Sounds.warp.Play(0);
-            g_Options.selector.Reset(timeGetTime());
+            g_Options.selector.Reset(GetTickMs());
             g_Options.repeat.Reset();
             g_Options.selectedRow = kRowVolume;
             SyncOptionsSliders();
@@ -609,11 +611,11 @@ constexpr uint32_t kCreditsDurationMs = 0x7531;   // 30001
 bool g_CreditsStarted = false;
 uint32_t g_CreditsStart = 0;
 
-}  
+}  // namespace
 
 void State_Credits() {
     if (!g_CreditsStarted) {
-        g_CreditsStart = timeGetTime();
+        g_CreditsStart = GetTickMs();
         WasKeyJustPressed(Vk::Return);   // swallow Enter still held from the menu
         WasKeyJustPressed(Vk::Escape);
         g_Sounds.applause.Play(0);
@@ -623,7 +625,7 @@ void State_Credits() {
     }
 
     const bool exitRequested = WasKeyJustPressed(Vk::Return) || WasKeyJustPressed(Vk::Escape);
-    if (timeGetTime() - g_CreditsStart < kCreditsDurationMs && !exitRequested) {
+    if (GetTickMs() - g_CreditsStart < kCreditsDurationMs && !exitRequested) {
         DrawFullscreenBackdrop();
         FlipScreen();
         return;
@@ -712,7 +714,7 @@ void DrawSummaryStep(int step, const PlayerProfile& profile, int rescued, int al
     }
 }
 
-}  
+}  // namespace
 
 void State_LevelSummary() {
     LevelSummaryScreen& summary = g_Summary;
@@ -736,7 +738,7 @@ void State_LevelSummary() {
         g_Sounds.explode.Play(0);
 
         summary.initialized   = true;
-        summary.stepTimer     = timeGetTime();
+        summary.stepTimer     = GetTickMs();
         summary.revealStep    = 0;
         summary.finishedLevel = profile.level;
 
@@ -767,13 +769,13 @@ void State_LevelSummary() {
 
     // Each step waits at least kRevealStepMs and until all sounds have finished.
     const bool timeToReveal = summary.revealStep < kSummaryLines &&
-                              (timeGetTime() - summary.stepTimer) >= kRevealStepMs &&
+                              (GetTickMs() - summary.stepTimer) >= kRevealStepMs &&
                               !IsAnySoundPlaying();
     if (timeToReveal) {
         DrawSummaryStep(summary.revealStep, profile, rescued, aliensShorted, aliensTotal);
         g_Sounds.pickup.Play(0);
         ++summary.revealStep;
-        summary.stepTimer = timeGetTime();
+        summary.stepTimer = GetTickMs();
     }
     FlipScreen();
 }
@@ -806,20 +808,20 @@ void ShowCongratulationsOnce() {
     g_Ending.imageShown = true;
 }
 
-}  
+}  // namespace
 
 void State_Ending() {
     switch (g_Ending.phase) {
         case EndingPhase::Start:
-            g_Ending.phaseStart = timeGetTime();
+            g_Ending.phaseStart = GetTickMs();
             g_Ending.phase      = EndingPhase::Banner;
             break;
 
         case EndingPhase::Banner:
-            if (timeGetTime() - g_Ending.phaseStart < kEndingBannerMs) {
+            if (GetTickMs() - g_Ending.phaseStart < kEndingBannerMs) {
                 ShowCongratulationsOnce();
             } else {
-                g_Ending.phaseStart = timeGetTime();
+                g_Ending.phaseStart = GetTickMs();
                 g_Ending.phase      = EndingPhase::Jingle;
             }
             break;

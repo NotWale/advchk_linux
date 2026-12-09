@@ -23,7 +23,7 @@ bool RunFrame() {
         return true;
     }
 
-    const uint32_t frameStart = timeGetTime();
+    const uint32_t frameStart = GetTickMs();
 
     switch (SetOrGetGameState(kQueryCurrentState)) {
         case kStateSplash:           State_Splash();        break;
@@ -43,13 +43,13 @@ bool RunFrame() {
             break;
     }
 
-    const uint32_t elapsed = timeGetTime() - frameStart;
+    const uint32_t elapsed = GetTickMs() - frameStart;
     if (elapsed < kFrameTimeMs) SDL_Delay(kFrameTimeMs - elapsed);
 
     return !CheckForPendingError();
 }
 
-}  
+}  // namespace
 
 // Replaces WinMain (0040b810).
 int main(int /*argc*/, char* /*argv*/[]) {
